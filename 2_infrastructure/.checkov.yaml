@@ -1,0 +1,20 @@
+# checkov configuration. Every skipped check has a written reason; anything
+# not listed here fails the build.
+framework:
+  - terraform
+skip-check:
+  # Registry modules are pinned to exact semver ranges and locked by
+  # .terraform.lock.hcl; commit-hash sources would lose registry version
+  # constraints and Renovate/Dependabot upgrade PRs.
+  - CKV_TF_1
+  # Artifacts bucket holds rebuildable CI outputs. Object access is audited by
+  # CloudTrail data events in the org log archive rather than S3 server access logs.
+  - CKV_AWS_18
+  # No consumer for object events on the artifacts bucket.
+  - CKV2_AWS_62
+  # Artifacts are reproducible from Git, so cross-region replication is not
+  # worth the cost here; region DR covers RDS snapshots and ECR replication.
+  - CKV_AWS_144
+  # Tenant DB secret is a placeholder filled by the DB bootstrap job, which
+  # also owns rotation (RDS IAM auth or a rotation Lambda per tenant).
+  - CKV2_AWS_57

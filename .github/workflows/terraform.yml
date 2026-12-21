@@ -1,0 +1,61 @@
+# Static checks for all Terraform in 2_infrastructure on every PR and push.
+# No AWS credentials needed: init runs with -backend=false and nothing is applied.
+name: terraform
+
+on:
+  pull_request:
+    paths: ["2_infrastructure/**", ".github/workflows/terraform.yml"]
+  push:
+    branches: [main]
+    paths: ["2_infrastructure/**", ".github/workflows/terraform.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: 2_infrastructure
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.15"
+
+      # Formatting is the cheapest review comment to automate away.
+      - name: terraform fmt
+        run: terraform fmt -recursive -check -diff
+
+      # Validate every module on its own, then the root that wires them together.
+      - name: terraform validate
+        run: |
+          for dir in modules/platform modules/cluster-addons modules/tenant live; do
+            echo "::group::$dir"
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" validate
+            echo "::endgroup::"
+          done
+
+      - uses: terraform-linters/setup-tflint@v4
+
+      # Lint for AWS-specific mistakes (invalid instance types, deprecated syntax, unused vars).
+      - name: tflint
+        run: |
+          tflint --init --config "$GITHUB_WORKSPACE/2_infrastructure/.tflint.hcl"
+          tflint --recursive --config "$GITHUB_WORKSPACE/2_infrastructure/.tflint.hcl"
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Policy-as-code scan of our own Terraform (IAM, encryption, public exposure).
+      # Accepted exceptions are listed with reasons in 2_infrastructure/.checkov.yaml.
+      - name: checkov
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: 2_infrastructure
+          config_file: 2_infrastructure/.checkov.yaml
