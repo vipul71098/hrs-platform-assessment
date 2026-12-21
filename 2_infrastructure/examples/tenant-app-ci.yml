@@ -1,0 +1,89 @@
+# Sample CI pipeline a tenant copies into its app repo (.github/workflows/ci.yml).
+# Build -> scan -> push to the tenant's own ECR -> open a GitOps PR. It never
+# talks to the cluster: Argo CD deploys whatever is merged in the GitOps repo.
+#
+# Repo settings it expects (outputs of `terraform output tenants`):
+#   vars.AWS_CI_ROLE_ARN   tenant CI role
+#   vars.ECR_REPOSITORY    e.g. 111111111111.dkr.ecr.eu-central-1.amazonaws.com/team-booking/booking-api
+#   vars.TENANT            e.g. team-booking
+#   secrets.GITOPS_TOKEN   GitHub App token allowed to open PRs on the GitOps repo
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  id-token: write # OIDC token for AWS, no stored keys
+  contents: read
+
+env:
+  AWS_REGION: eu-central-1
+  IMAGE: ${{ vars.ECR_REPOSITORY }}:${{ github.sha }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unit tests
+        run: make test
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Fail the build on fixable HIGH/CRITICAL CVEs before anything is pushed.
+      - name: Scan image
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: ${{ env.IMAGE }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: AWS credentials (OIDC)
+        if: github.event_name == 'push'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_CI_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Push to ECR
+        if: github.event_name == 'push'
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${IMAGE%%/*}"
+          docker push "$IMAGE"
+
+  deploy-dev:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      # Bump the image tag in the GitOps repo; dev PRs auto-merge,
+      # prod PRs need a CODEOWNERS approval from the owning team.
+      - uses: actions/checkout@v4
+        with:
+          repository: hrs-example/platform-gitops
+          token: ${{ secrets.GITOPS_TOKEN }}
+
+      - name: Set image tag
+        run: |
+          cd "tenants/dev/${{ vars.TENANT }}/${{ github.event.repository.name }}"
+          kustomize edit set image app=${{ env.IMAGE }}
+
+      - uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITOPS_TOKEN }}
+          branch: deploy/${{ vars.TENANT }}/${{ github.event.repository.name }}
+          title: "deploy ${{ github.event.repository.name }} ${{ github.sha }} to dev"
+          labels: automerge
