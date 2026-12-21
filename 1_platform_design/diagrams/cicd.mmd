@@ -1,0 +1,21 @@
+sequenceDiagram
+  autonumber
+  participant Dev as Engineer
+  participant GH as GitHub Actions
+  participant IAM as AWS STS (OIDC)
+  participant ECR as ECR team-a/*
+  participant Git as GitOps repo
+  participant Argo as Argo CD
+  participant K8s as EKS ns team-a
+
+  Dev->>GH: merge PR to main
+  GH->>GH: test, lint, SAST, build image
+  GH->>IAM: AssumeRoleWithWebIdentity (repo:org/team-a-*)
+  IAM-->>GH: short-lived creds, ECR push to team-a/* only
+  GH->>ECR: push image (immutable tag = git SHA)
+  ECR-->>GH: scan on push result
+  GH->>Git: PR bumping image tag (dev auto-merge, prod needs approval)
+  Argo->>Git: poll / webhook
+  Argo->>K8s: sync within AppProject team-a
+  K8s-->>Argo: health status, auto-rollback on failed rollout
+  GH-->>Dev: pipeline spans + deploy marker to New Relic

@@ -1,0 +1,58 @@
+flowchart LR
+  dev([Engineers<br/>250+ in 20-50 teams])
+  gh[GitHub<br/>app repos + Actions]
+  gitops[(GitOps repo<br/>tenant manifests)]
+
+  subgraph aws[AWS eu-central-1]
+    direction LR
+    oidc[IAM OIDC provider<br/>per-tenant CI roles]
+    ecr[(ECR<br/>repo per tenant<br/>scan on push)]
+
+    subgraph vpc[VPC 10.0.0.0/16 across 3 AZs]
+      direction LR
+      subgraph pub[Public subnets]
+        alb[ALB<br/>+ WAF]
+        nat[NAT GW x3]
+      end
+      subgraph priv[Private subnets]
+        subgraph eks[EKS cluster]
+          direction TB
+          subgraph plat[Platform namespaces]
+            argo[Argo CD<br/>AppProject per tenant]
+            kyv[Kyverno<br/>admission policies]
+            karp[Karpenter]
+            otel[OTel Collector<br/>DaemonSet + Gateway]
+            lbc[AWS LB Controller]
+          end
+          subgraph tA[Tenant ns: team-a]
+            a1[workloads]
+          end
+          subgraph tB[Tenant ns: team-b]
+            b1[workloads]
+          end
+          tN[... team-n<br/>quota, netpol, RBAC]
+        end
+      end
+      subgraph data[Isolated DB subnets]
+        rds[(RDS PostgreSQL<br/>Multi-AZ<br/>DB per tenant)]
+      end
+    end
+
+    s3[(S3 artifacts<br/>prefix per tenant<br/>KMS, versioned)]
+    sm[Secrets Manager<br/>path per tenant]
+    vpce[VPC endpoints<br/>ECR, S3, STS, SM]
+  end
+
+  nr[New Relic<br/>OTLP endpoint EU]
+
+  dev -->|push / PR| gh
+  gh -->|OIDC assume role| oidc
+  gh -->|push image| ecr
+  gh -->|bump image tag| gitops
+  argo -->|pull| gitops
+  argo -->|sync| tA & tB
+  alb --> tA & tB
+  a1 & b1 -->|IRSA| s3 & sm
+  a1 & b1 -->|TLS, own creds| rds
+  priv -.-> vpce
+  otel -->|OTLP/gRPC| nr

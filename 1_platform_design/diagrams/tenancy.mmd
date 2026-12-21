@@ -1,0 +1,29 @@
+flowchart TB
+  subgraph L1[1. Identity]
+    sso[IAM Identity Center group<br/>team-a-devs] --> ae[EKS access entry] --> rb[RoleBinding: tenant-admin<br/>scoped to ns team-a]
+  end
+  subgraph L2[2. Workload admission]
+    psa[Pod Security Admission: restricted]
+    kyv[Kyverno: images only from team-a ECR,<br/>no hostPath / privileged,<br/>required labels: tenant, cost-center]
+  end
+  subgraph L3[3. Resources]
+    rq[ResourceQuota: cpu, memory, pods, PVCs, LBs]
+    lr[LimitRange: default requests/limits]
+    pc[PriorityClass: tenant tier]
+  end
+  subgraph L4[4. Network]
+    np[NetworkPolicy default deny<br/>allow: same ns, ingress controller,<br/>DNS, OTel collector]
+    sg[Security group for pods<br/>for RDS access]
+  end
+  subgraph L5[5. Cloud resources]
+    irsa[IRSA role team-a-app<br/>S3 prefix team-a/*, SM path team-a/*]
+    ecr[ECR repo team-a/*]
+    db[RDS database team_a, own user]
+  end
+  subgraph L6[6. Delivery]
+    ap[Argo CD AppProject team-a<br/>dest: ns team-a only<br/>no cluster-scoped kinds]
+  end
+  subgraph L7[7. Observability]
+    tag[Every signal tagged tenant=team-a<br/>by k8sattributes processor]
+  end
+  L1 --> L2 --> L3 --> L4 --> L5 --> L6 --> L7
