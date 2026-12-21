@@ -1,0 +1,30 @@
+# Kyverno mutation: schedules pods of "dedicated" tier tenants onto their own nodes.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: dedicated-tier-scheduling
+  annotations:
+    policies.kyverno.io/description: >-
+      Pods in namespaces labelled platform.hrs/tier=dedicated are pinned to
+      that tenant's own nodes (Karpenter NodePool "dedicated"). Teams move
+      tiers by changing one tfvars field; manifests stay the same.
+spec:
+  rules:
+    - name: pin-to-tenant-nodes
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaceSelector:
+                matchLabels:
+                  platform.hrs/tier: dedicated
+      mutate:
+        patchStrategicMerge:
+          spec:
+            nodeSelector:
+              platform.hrs/tenant: "{{request.namespace}}"
+            tolerations:
+              - key: platform.hrs/dedicated
+                operator: Equal
+                value: "true"
+                effect: NoSchedule

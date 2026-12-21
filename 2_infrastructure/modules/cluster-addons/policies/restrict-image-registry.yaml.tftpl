@@ -1,0 +1,34 @@
+# Kyverno policy (rendered by Terraform templatefile, ${ecr_registry} injected):
+# rejects tenant pods whose images are not in that tenant's own ECR namespace.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: restrict-image-registry
+  annotations:
+    policies.kyverno.io/description: >-
+      Tenant pods may only run images from their own ECR namespace
+      (${ecr_registry}/<namespace>/*). Stops pulling another team's images
+      or unscanned public images.
+spec:
+  background: true
+  rules:
+    - name: own-ecr-namespace-only
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaceSelector:
+                matchExpressions:
+                  - key: platform.hrs/tenant
+                    operator: Exists
+      validate:
+        failureAction: Enforce
+        message: "Images must come from ${ecr_registry}/{{request.namespace}}/"
+        foreach:
+          - list: "request.object.spec.[initContainers, ephemeralContainers, containers][]"
+            deny:
+              conditions:
+                any:
+                  - key: "{{ element.image }}"
+                    operator: NotEquals
+                    value: "${ecr_registry}/{{request.namespace}}/*"
