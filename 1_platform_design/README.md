@@ -10,7 +10,7 @@ Contents: [Goals](#goals-and-assumptions) | [Architecture](#architecture) | [Mul
 - One team can't read, break or starve another team's workloads, data or pipelines.
 - Platform team of 4 to 6 engineers. Managed services are preferred over self-run ones.
 - Workloads are stateless containerised services, with state in RDS and S3. Region eu-central-1 (data residency: EU).
-- Two environments, each its own cluster: `nonprod` (dev/staging namespaces) and `prod`. The same Terraform with different tfvars.
+- Three environments, each its own AWS account, cluster and Terraform state: `dev` (cheapest), `uat` (prod-like topology for release testing) and `prod`. The same Terraform code with a tfvars file per environment.
 
 ## Architecture
 
@@ -66,7 +66,7 @@ Platform security baseline:
 ![CI/CD flow](diagrams/cicd.svg)
 
 - CI (GitHub Actions, per team repo): test, lint, SAST, build, scan, push an image tagged with the git SHA. AWS access comes only from OIDC with a per-tenant role.
-- CD (Argo CD): CI opens a PR to the GitOps repo to bump the tag. Dev auto-merges; prod needs approval from a CODEOWNERS member of the owning team. Argo syncs only inside the team's `AppProject`.
+- CD (Argo CD): CI opens a PR to the GitOps repo to bump the tag. Dev auto-merges; uat promotes the same image after dev checks pass; prod needs approval from a CODEOWNERS member of the owning team. Argo syncs only inside the team's `AppProject`.
 - Golden path: a reusable workflow (`org/.github/workflows/build.yml`) and a Helm chart template, so teams inherit scanning, SBOM and OTel instrumentation by default.
 - The platform's own infrastructure goes through the same model: Terraform plans in PRs and applies on merge.
 
@@ -88,30 +88,30 @@ Fixed costs (control plane, NAT, endpoints, ALB, WAF) stay roughly flat, so cost
 
 Monthly, USD, on-demand list prices as published at the time of writing; Savings Plans and Spot are applied in the optimised column. Verify with the [AWS Pricing Calculator](https://calculator.aws/) before committing budget.
 
-Sizing assumptions for 20 teams: an average of 4 vCPU and 16 GiB requested per team in prod, plus platform components and 25% headroom, comes to about 110 vCPU, or 28 x `m7g.xlarge`. Nonprod is half that size, mostly Spot, and scaled down outside business hours.
+Sizing assumptions for 20 teams: an average of 4 vCPU and 16 GiB requested per team in prod, plus platform components and 25% headroom, comes to about 110 vCPU, or 28 x `m7g.xlarge`. Dev and uat together are half that size, mostly Spot, and scaled down outside business hours.
 
 | Item | Basis | On-demand | Optimised |
 |---|---|---:|---:|
-| EKS control plane x2 | $0.10/hr each | 146 | 146 |
+| EKS control plane x3 | $0.10/hr each (dev, uat, prod) | 220 | 220 |
 | Prod compute | 28 x m7g.xlarge | 4,000 | 2,550 (1-yr Compute SP on 20 baseline nodes, Spot for 8 burst nodes) |
-| Nonprod compute | 14 x m7g.xlarge | 2,000 | 650 (Spot + off-hours scale-down) |
+| Dev + uat compute | 14 x m7g.xlarge combined | 2,000 | 650 (Spot + off-hours scale-down) |
 | EBS gp3 node volumes | 42 x 50 GB | 200 | 200 |
-| NAT Gateway | 3 prod + 1 nonprod, about 2.5 TB processed | 290 | 220 (VPC endpoints take ECR/S3 traffic off NAT) |
-| VPC interface endpoints | 6 endpoints x 3 AZ | 160 | 160 |
-| ALB + WAF | 1 shared ALB per environment | 140 | 140 |
-| RDS PostgreSQL | prod db.r7g.large Multi-AZ 200 GB, nonprod db.t4g.medium | 500 | 360 (1-yr RI on prod) |
+| NAT Gateway | 3 prod + 3 uat + 1 dev, about 2.5 TB processed | 365 | 295 (VPC endpoints take ECR/S3 traffic off NAT) |
+| VPC interface endpoints | 6 endpoints x 3 AZ x 3 environments | 475 | 475 |
+| ALB + WAF | 1 shared ALB per environment | 210 | 210 |
+| RDS PostgreSQL | prod db.r7g.large Multi-AZ, uat db.t4g.large Multi-AZ, dev db.t4g.medium | 700 | 580 (1-yr RI on prod) |
 | S3 + ECR | 1 TB artifacts, 500 GB images, lifecycle rules | 90 | 70 |
-| Secrets Manager + KMS | 100 secrets, 6 keys | 50 | 50 |
-| CloudWatch / CloudTrail / flow logs | Control plane logs, flow logs to S3 | 150 | 100 |
+| Secrets Manager + KMS | 100 secrets, 9 keys | 60 | 60 |
+| CloudWatch / CloudTrail / flow logs | Control plane logs, flow logs | 200 | 150 |
 | New Relic | About 600 GB/month ingest, 100 GB free, about $0.40/GB; user seats excluded | 200 | 200 |
-| Total (20 teams) | | about $7,900 | about $4,850 |
-| Per engineer (250) | | about $32 | about $19 |
-| Projection, 50 teams | compute x2.5, larger RDS, more ingest | about $17,500 | about $10,500 (about $17 per engineer) |
+| Total (20 teams) | | about $8,700 | about $5,650 |
+| Per engineer (250) | | about $35 | about $23 |
+| Projection, 50 teams | compute x2.5, larger RDS, more ingest | about $18,500 | about $11,300 (about $18 per engineer) |
 
 Cost controls built in:
 - Graviton (m7g) by default: about 20% cheaper than equivalent x86.
-- Karpenter consolidation and Spot for nonprod and stateless prod burst; a mix of instance types to reduce Spot interruptions.
-- Nonprod scaled down 19:00 to 07:00 and at weekends (KEDA cron or a Karpenter NodePool `disruption` budget).
+- Karpenter consolidation and Spot for dev, uat and stateless prod burst; a mix of instance types to reduce Spot interruptions.
+- Dev and uat scaled down 19:00 to 07:00 and at weekends (KEDA cron or a Karpenter NodePool `disruption` budget).
 - VPC gateway endpoint for S3 (free) and interface endpoints for ECR and STS, so image pulls skip NAT data charges.
 - ECR and S3 lifecycle rules (keep the last N images, move old artifacts to IA and then expire them).
 - Showback: required `cost-center` labels plus EKS split cost allocation data in CUR, giving a monthly cost per team.
