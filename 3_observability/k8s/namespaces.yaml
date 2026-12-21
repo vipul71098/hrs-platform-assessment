@@ -1,0 +1,40 @@
+# Local stand-ins for the namespaces the tenant module creates on EKS
+# (2_infrastructure/modules/tenant/kubernetes.tf). Same labels, because the
+# collector derives tenant.id / tenant.tier / tenant.cost_center from them.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: observability
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-booking
+  labels:
+    platform.hrs/tenant: team-booking
+    platform.hrs/tier: standard
+    platform.hrs/environment: local
+    cost-center: cc-booking
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-search
+  labels:
+    platform.hrs/tenant: team-search
+    platform.hrs/tier: standard
+    platform.hrs/environment: local
+    cost-center: cc-search
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-payments
+  labels:
+    platform.hrs/tenant: team-payments
+    platform.hrs/tier: dedicated
+    platform.hrs/environment: local
+    cost-center: cc-payments
+    pod-security.kubernetes.io/enforce: restricted
