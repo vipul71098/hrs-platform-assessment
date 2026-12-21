@@ -3,10 +3,16 @@
 # The plan stops here, before any resource is read or changed, if:
 #   1. the credentials belong to a different account than the tfvars expect, or
 #   2. terraform init was run with another environment's backend.hcl.
+variable "backend_state_file" {
+  description = "File where terraform init recorded the backend. Leave null; only tests point it at fixtures."
+  type        = string
+  default     = null
+}
+
 locals {
   # terraform init records the chosen backend in .terraform/terraform.tfstate.
   # The file is absent when validating without a backend (CI), so null skips check 2.
-  initialised_backend = try(jsondecode(file("${path.root}/.terraform/terraform.tfstate")).backend.config, null)
+  initialised_backend = try(jsondecode(file(coalesce(var.backend_state_file, "${path.root}/.terraform/terraform.tfstate"))).backend.config, null)
   expected_backend = {
     bucket = "hrs-terraform-state-${var.account_id}"
     key    = "platform/${var.environment}/terraform.tfstate"
