@@ -42,7 +42,11 @@ jobs:
       - uses: terraform-linters/setup-tflint@v4
 
       # Lint for AWS-specific mistakes (invalid instance types, deprecated syntax, unused vars).
+      # The token lets `tflint --init` download the AWS ruleset without hitting the
+      # anonymous GitHub API rate limit shared by hosted runners.
       - name: tflint
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           tflint --init --config "$GITHUB_WORKSPACE/2_infrastructure/.tflint.hcl"
           tflint --recursive --config "$GITHUB_WORKSPACE/2_infrastructure/.tflint.hcl"
