@@ -15,6 +15,7 @@ override.tf
 
 # Local tooling
 node_modules/
+__pycache__/
 .DS_Store
 
 # Assessment brief (not ours to redistribute)
