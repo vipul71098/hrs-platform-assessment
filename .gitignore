@@ -1,0 +1,21 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+.terraform.lock.hcl.bak
+override.tf
+*_override.tf
+
+# Secrets
+*.tfvars.local
+.env
+*.pem
+
+# Local tooling
+node_modules/
+.DS_Store
+
+# Assessment brief (not ours to redistribute)
+*.pdf
