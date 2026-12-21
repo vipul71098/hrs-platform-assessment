@@ -144,6 +144,27 @@ For real CI telemetry, add the repository secret `NEW_RELIC_LICENSE_KEY` (and va
 - Every dashboard and alert NRQL query was executed against the account before apply.
 - `pipeline-telemetry/test_report_pipeline.py` covers failure propagation, lead time, queue time and span parenting.
 
+## Screenshots
+
+Taken from the local run. team-search misbehaves on purpose (SLO breach, failing pipelines); the other tenants stay within target.
+
+SLIs / SLOs per tenant, with error budget:
+
+![SLIs and SLOs](docs/dashboard-slos.png)
+
+CI/CD pipelines: success rate, deployment frequency, lead time:
+
+![CI/CD pipelines](docs/dashboard-pipelines.png)
+
+Resource utilisation per tenant (CPU cores, memory working set):
+
+![CPU per tenant](docs/cpu_core_per_tenant.png)
+![Memory per tenant](docs/memory_per_tenant.png)
+
+The kind cluster: collectors, tenant workloads, tenant labels the collector reads, Helm releases:
+
+![Local cluster](docs/cluster.png)
+
 ## Production notes
 
 | Topic | Choice in this repo | At scale |
