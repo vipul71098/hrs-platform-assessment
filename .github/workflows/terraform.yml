@@ -1,13 +1,15 @@
-# Static checks for all Terraform in 2_infrastructure on every PR and push.
-# No AWS credentials needed: init runs with -backend=false and nothing is applied.
+# Static checks for 2_infrastructure (Terraform) and 3_observability (collector
+# configs, New Relic Terraform, pipeline reporter) on every PR and push, then
+# reports this run's own timings to New Relic.
+# No cloud credentials needed: init runs with -backend=false and nothing is applied.
 name: terraform
 
 on:
   pull_request:
-    paths: ["2_infrastructure/**", ".github/workflows/terraform.yml"]
+    paths: ["2_infrastructure/**", "3_observability/**", ".github/workflows/terraform.yml"]
   push:
     branches: [main]
-    paths: ["2_infrastructure/**", ".github/workflows/terraform.yml"]
+    paths: ["2_infrastructure/**", "3_observability/**", ".github/workflows/terraform.yml"]
 
 permissions:
   contents: read
@@ -63,3 +65,66 @@ jobs:
         with:
           directory: 2_infrastructure
           config_file: 2_infrastructure/.checkov.yaml
+
+  observability:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: 3_observability
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: pipeline reporter self-test
+        run: python3 test_report_pipeline.py
+        working-directory: 3_observability/pipeline-telemetry
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.15"
+
+      - name: New Relic terraform fmt / validate
+        run: |
+          terraform -chdir=newrelic fmt -check -diff
+          terraform -chdir=newrelic init -backend=false -input=false
+          terraform -chdir=newrelic validate
+
+      - uses: azure/setup-helm@v4
+
+      # Render each collector exactly as the chart deploys it and let the real
+      # collector binary validate it (components, pipelines, OTTL syntax).
+      # The agent's kubelet receiver needs in-cluster credentials, so the
+      # binary can only fully build the gateway; the agent is parse-checked.
+      - name: OTel collector config validate
+        run: |
+          helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
+          for c in agent gateway; do
+            helm template "otel-$c" open-telemetry/opentelemetry-collector --version 0.185.0 \
+              -n observability -f "collector/$c-values.yaml" \
+              | yq 'select(.kind == "ConfigMap") | .data.relay' > "/tmp/$c.yaml"
+          done
+          docker run --rm -v /tmp:/cfg -e MY_POD_IP=127.0.0.1 -e NEW_RELIC_OTLP_ENDPOINT=https://x:4317 \
+            -e NEW_RELIC_LICENSE_KEY=x -e NEW_RELIC_LICENSE_KEY_PAYMENTS=x \
+            otel/opentelemetry-collector-contrib:0.167.0 validate --config=/cfg/gateway.yaml
+          # Expected to stop at the missing service-account CA; any other error fails the step.
+          out=$(docker run --rm -v /tmp:/cfg -e MY_POD_IP=127.0.0.1 -e K8S_NODE_IP=127.0.0.1 -e K8S_NODE_NAME=ci \
+            otel/opentelemetry-collector-contrib:0.167.0 validate --config=/cfg/agent.yaml 2>&1 || true)
+          echo "$out"
+          grep -q "serviceaccount/ca.crt" <<<"$out"
+
+  # Pipeline performance telemetry: one trace per run (jobs + steps) to New Relic.
+  # Runs last and even when other jobs fail; skips quietly without the secret.
+  pipeline-telemetry:
+    needs: [validate, security, observability]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # read this run's job timings
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 3_observability/pipeline-telemetry/report_pipeline.py --github
+        env:
+          NEW_RELIC_LICENSE_KEY: ${{ secrets.NEW_RELIC_LICENSE_KEY }}
+          NEW_RELIC_REGION: ${{ vars.NEW_RELIC_REGION || 'US' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TENANT: platform

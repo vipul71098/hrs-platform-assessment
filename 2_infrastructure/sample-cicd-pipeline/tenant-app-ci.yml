@@ -87,3 +87,24 @@ jobs:
           branch: deploy/${{ vars.TENANT }}/${{ github.event.repository.name }}
           title: "deploy ${{ github.event.repository.name }} ${{ github.sha }} to dev"
           labels: automerge
+
+  # Pipeline performance + DORA metrics for this tenant in New Relic
+  # (3_observability/pipeline-telemetry). Runs even when build or deploy fail.
+  pipeline-telemetry:
+    needs: [build, deploy-dev]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: hrs-example/platform
+          sparse-checkout: 3_observability/pipeline-telemetry
+      - run: python3 3_observability/pipeline-telemetry/report_pipeline.py --github
+        env:
+          NEW_RELIC_LICENSE_KEY: ${{ secrets.NEW_RELIC_LICENSE_KEY }} # org-level secret set by the platform team
+          NEW_RELIC_REGION: ${{ vars.NEW_RELIC_REGION }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TENANT: ${{ vars.TENANT }}
