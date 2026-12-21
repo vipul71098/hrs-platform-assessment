@@ -140,7 +140,7 @@ For real CI telemetry, add the repository secret `NEW_RELIC_LICENSE_KEY` (and va
 
 - Both collector configs validated with the `otelcol-contrib` 0.167.0 binary (also in CI).
 - Data in New Relic, per `tenant.id`: server spans, OTLP logs (with trace correlation), kubelet and cluster metrics, Kubernetes events, CI pipeline traces.
-- Observed error rates matched the injected behaviour: team-search ~5%, team-booking ~0.5%, team-payments ~0%.
+- Observed error rates matched the injected behaviour: team-search ~5% (breaches its SLO on purpose), team-booking and team-payments ~0.2% (within the 0.5% budget).
 - Every dashboard and alert NRQL query was executed against the account before apply.
 - `pipeline-telemetry/test_report_pipeline.py` covers failure propagation, lead time, queue time and span parenting.
 

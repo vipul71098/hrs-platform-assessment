@@ -39,7 +39,8 @@ resource "newrelic_one_dashboard" "platform" {
       nrql_query {
         query = "SELECT percentage(count(*), WHERE otel.status_code != 'ERROR') AS 'availability %' ${local.server_spans} FACET tenant.id SINCE 7 days ago"
       }
-      critical = var.availability_target
+      critical = var.availability_target # warning above critical = lower values are worse
+      warning  = var.availability_target + 0.2
     }
 
     widget_billboard {
@@ -87,7 +88,8 @@ resource "newrelic_one_dashboard" "platform" {
       nrql_query {
         query = "SELECT percentage(count(*), WHERE duration.ms < ${var.latency_threshold_ms}) AS 'fast %' ${local.server_spans} FACET tenant.id SINCE 7 days ago"
       }
-      critical = var.latency_target
+      critical = var.latency_target # warning above critical = lower values are worse
+      warning  = var.latency_target + 2
     }
 
     widget_line {

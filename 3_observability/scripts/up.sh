@@ -44,7 +44,7 @@ kind load docker-image "$IMAGE" --name "$CLUSTER"
 while read -r tenant err slow; do
   sed -e "s/__TENANT__/$tenant/g" -e "s/__ERROR_RATE__/$err/" -e "s/__SLOW_RATE__/$slow/" sample-app/k8s.yaml | kubectl apply -f -
 done <<'EOF'
-team-booking  0.005 0.03
+team-booking  0.002 0.03
 team-search   0.04  0.12
 team-payments 0.002 0.02
 EOF
