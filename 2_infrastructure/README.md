@@ -2,7 +2,7 @@
 
 Terraform for the platform in [1_platform_design](../1_platform_design): VPC, EKS, multi-tenant namespaces, CI/CD plumbing, storage, IAM/RBAC and network policy. Targets AWS `eu-central-1`.
 
-Scope: this code is validated statically (`fmt`, `validate`, `tflint`, `checkov`) in [CI](../.github/workflows/terraform.yml). It has not been applied to a live account; account IDs, SSO role ARNs and the GitHub org in the tfvars are placeholders.
+Scope: this code is validated statically (`fmt`, `validate`, `tflint`, `checkov`) and unit-tested with mocked providers (`terraform test`) in [CI](../.github/workflows/terraform.yml). It has not been applied to a live account; account IDs, SSO role ARNs and the GitHub org in the tfvars are placeholders.
 
 ## Layout
 
@@ -91,6 +91,8 @@ terraform fmt -recursive -check
 for d in modules/aws-foundation modules/shared-cluster-services modules/tenant environments; do
   terraform -chdir=$d init -backend=false && terraform -chdir=$d validate
 done
+# unit tests, providers mocked: tenant isolation (10 runs) and the env guard (4 runs)
+terraform -chdir=modules/tenant test && terraform -chdir=environments test
 tflint --init && tflint --recursive
 checkov -d . --config-file .checkov.yaml
 ```

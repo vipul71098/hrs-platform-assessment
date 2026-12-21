@@ -41,6 +41,16 @@ jobs:
             echo "::endgroup::"
           done
 
+      # Unit tests with mocked providers (no AWS, no cluster): tenant isolation
+      # guarantees and the wrong-environment guard. Reuses the inits above.
+      - name: terraform test
+        run: |
+          for dir in modules/tenant environments; do
+            echo "::group::$dir"
+            terraform -chdir="$dir" test
+            echo "::endgroup::"
+          done
+
       - uses: terraform-linters/setup-tflint@v4
 
       # Lint for AWS-specific mistakes (invalid instance types, deprecated syntax, unused vars).
