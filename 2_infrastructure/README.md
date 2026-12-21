@@ -10,7 +10,7 @@ Scope: this code is validated statically (`fmt`, `validate`, `tflint`, `checkov`
 2_infrastructure/
 ├─ environments/                  the root you run terraform in (shared code, written once)
 │  ├─ main.tf                     aws-foundation -> shared-cluster-services -> tenant (one per team)
-│  ├─ guard.tf                    stops a plan if AWS credentials are for the wrong account
+│  ├─ guard.tf                    stops a plan on wrong AWS account or wrong backend init
 │  ├─ dev/                        backend.hcl (state: platform/dev/terraform.tfstate) + terraform.tfvars
 │  ├─ uat/                        backend.hcl (state: platform/uat/terraform.tfstate) + terraform.tfvars
 │  └─ prod/                       backend.hcl (state: platform/prod/terraform.tfstate) + terraform.tfvars
