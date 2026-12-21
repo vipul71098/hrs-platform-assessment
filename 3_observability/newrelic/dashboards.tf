@@ -36,8 +36,9 @@ resource "newrelic_one_dashboard" "platform" {
       column = 1
       width  = 6
       height = 3
+      # Plain number (not percentage()) so the thresholds compare in % units.
       nrql_query {
-        query = "SELECT percentage(count(*), WHERE otel.status_code != 'ERROR') AS 'availability %' ${local.server_spans} FACET tenant.id SINCE 7 days ago"
+        query = "SELECT 100 * filter(count(*), WHERE otel.status_code != 'ERROR') / count(*) AS 'availability %' ${local.server_spans} FACET tenant.id SINCE 7 days ago"
       }
       critical = var.availability_target # warning above critical = lower values are worse
       warning  = var.availability_target + 0.2
@@ -86,7 +87,7 @@ resource "newrelic_one_dashboard" "platform" {
       width  = 6
       height = 3
       nrql_query {
-        query = "SELECT percentage(count(*), WHERE duration.ms < ${var.latency_threshold_ms}) AS 'fast %' ${local.server_spans} FACET tenant.id SINCE 7 days ago"
+        query = "SELECT 100 * filter(count(*), WHERE duration.ms < ${var.latency_threshold_ms}) / count(*) AS 'fast %' ${local.server_spans} FACET tenant.id SINCE 7 days ago"
       }
       critical = var.latency_target # warning above critical = lower values are worse
       warning  = var.latency_target + 2
@@ -197,7 +198,7 @@ resource "newrelic_one_dashboard" "platform" {
       width  = 4
       height = 3
       nrql_query {
-        query = "SELECT percentage(count(*), WHERE cicd.pipeline.result = 'success') AS 'success %' ${local.ci_runs} FACET tenant.id SINCE 1 day ago"
+        query = "SELECT 100 * filter(count(*), WHERE cicd.pipeline.result = 'success') / count(*) AS 'success %' ${local.ci_runs} FACET tenant.id SINCE 1 day ago"
       }
       critical = 80
       warning  = 90
