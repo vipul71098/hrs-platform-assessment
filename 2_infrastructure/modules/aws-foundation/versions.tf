@@ -1,5 +1,5 @@
 # Provider requirements. This module only creates AWS resources; everything
-# inside Kubernetes lives in cluster-addons and tenant modules.
+# inside Kubernetes lives in shared-cluster-services and tenant modules.
 terraform {
   required_version = ">= 1.10"
 

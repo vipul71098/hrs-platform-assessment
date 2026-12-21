@@ -74,7 +74,7 @@ variable "gitops_repo_url" {
   type        = string
 }
 
-# --- Platform wiring (from modules/platform) ---
+# --- Platform wiring (from modules/aws-foundation) ---
 
 variable "cluster_name" {
   description = "EKS cluster name."

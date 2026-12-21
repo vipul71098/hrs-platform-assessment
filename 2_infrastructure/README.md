@@ -8,33 +8,33 @@ Scope: this code is validated statically (`fmt`, `validate`, `tflint`, `checkov`
 
 ```
 2_infrastructure/
-├─ live/                     shared root module: providers, backend, wiring
-│  ├─ main.tf                platform -> addons -> tenant (for_each)
-│  └─ envs/                  one folder per environment: own tfvars + own state
-│     ├─ dev/                backend.hcl (platform/dev/terraform.tfstate), terraform.tfvars
-│     ├─ uat/                backend.hcl (platform/uat/terraform.tfstate), terraform.tfvars
-│     └─ prod/               backend.hcl (platform/prod/terraform.tfstate), terraform.tfvars
-├─ modules/
-│  ├─ platform/              AWS only: VPC, endpoints, EKS, Karpenter IAM, KMS, S3, RDS, GitHub OIDC
-│  ├─ cluster-addons/        Helm: Karpenter, AWS LB Controller, Argo CD, Kyverno, External Secrets
-│  │  └─ policies/           Kyverno ClusterPolicies (registry, tags, dedicated tier)
-│  └─ tenant/                one team: namespace, quota, netpol, RBAC, IRSA, ECR, CI role, Argo project
-└─ examples/
-   └─ tenant-app-ci.yml      sample GitHub Actions pipeline a team copies into its app repo
+├─ environments/                  the root you run terraform in (shared code, written once)
+│  ├─ main.tf                     aws-foundation -> shared-cluster-services -> tenant (one per team)
+│  ├─ guard.tf                    stops a plan if AWS credentials are for the wrong account
+│  ├─ dev/                        backend.hcl (state: platform/dev/terraform.tfstate) + terraform.tfvars
+│  ├─ uat/                        backend.hcl (state: platform/uat/terraform.tfstate) + terraform.tfvars
+│  └─ prod/                       backend.hcl (state: platform/prod/terraform.tfstate) + terraform.tfvars
+├─ modules/                       reusable building blocks
+│  ├─ aws-foundation/             AWS resources: VPC, endpoints, EKS, Karpenter IAM, KMS, S3, RDS, GitHub OIDC
+│  ├─ shared-cluster-services/    installed once per cluster: Karpenter, AWS LB Controller, Argo CD, Kyverno, External Secrets
+│  │  └─ policies/                Kyverno ClusterPolicies (registry, tags, dedicated tier)
+│  └─ tenant/                     one team: namespace, quota, network policies, RBAC, IRSA, ECR, CI role, Argo CD project
+└─ sample-cicd-pipeline/
+   └─ tenant-app-ci.yml           GitHub Actions pipeline a team copies into its app repo
 ```
 
-Why three modules: AWS resources (`platform`) must exist before the Kubernetes and Helm providers can connect, cluster-wide controllers (`cluster-addons`) are installed once, and `tenant` is stamped out per team. Providers are configured only in `live/`.
+Why three modules: AWS resources (`aws-foundation`) must exist before the Kubernetes and Helm providers can connect, cluster-wide controllers (`shared-cluster-services`) are installed once, and `tenant` is stamped out per team. Providers are configured only in `environments/`.
 
 ## Requirement map
 
 | Requirement | Where |
 |---|---|
-| VPC with container orchestration | `modules/platform/network.tf`, `eks.tf` |
+| VPC with container orchestration | `modules/aws-foundation/network.tf`, `eks.tf` |
 | Multi-tenant namespaces with isolation | `modules/tenant/kubernetes.tf`, `network_policies.tf` |
-| Sample CI/CD pipeline infrastructure | GitHub OIDC (`platform/cicd.tf`), per-tenant ECR + CI role (`tenant/iam.tf`), Argo CD + AppProject (`cluster-addons`, `tenant/gitops.tf`), pipeline (`examples/`) |
-| Storage (RDS, S3/artifacts) | `modules/platform/storage.tf` |
-| RBAC and IAM roles | EKS access entries + RoleBinding (`tenant/kubernetes.tf`), IRSA/CI roles (`tenant/iam.tf`), Pod Identity for controllers (`platform/eks.tf`) |
-| Network policies and security groups | `tenant/network_policies.tf`, RDS SG and VPC endpoint SG (`platform/`) |
+| Sample CI/CD pipeline infrastructure | GitHub OIDC (`aws-foundation/cicd.tf`), per-tenant ECR + CI role (`tenant/iam.tf`), Argo CD + AppProject (`shared-cluster-services`, `tenant/gitops.tf`), pipeline (`sample-cicd-pipeline/`) |
+| Storage (RDS, S3/artifacts) | `modules/aws-foundation/storage.tf` |
+| RBAC and IAM roles | EKS access entries + RoleBinding (`tenant/kubernetes.tf`), IRSA/CI roles (`tenant/iam.tf`), Pod Identity for controllers (`aws-foundation/eks.tf`) |
+| Network policies and security groups | `tenant/network_policies.tf`, RDS SG and VPC endpoint SG (`aws-foundation/`) |
 
 ## Setup and deployment
 
@@ -60,14 +60,14 @@ Each environment is meant to live in its own AWS account (placeholder IDs 1111..
 `ENV` is `dev`, `uat` or `prod`. `-reconfigure` makes sure the working directory points at that environment's state and never the previous one.
 
 ```bash
-cd 2_infrastructure/live
+cd 2_infrastructure/environments
 ENV=uat
 
 # 1. Point at this environment's state file
-terraform init -reconfigure -backend-config=envs/$ENV/backend.hcl
+terraform init -reconfigure -backend-config=$ENV/backend.hcl
 
 # 2. Review
-terraform plan -var-file=envs/$ENV/terraform.tfvars -out=$ENV.tfplan
+terraform plan -var-file=$ENV/terraform.tfvars -out=$ENV.tfplan
 
 # 3. Apply
 terraform apply $ENV.tfplan
@@ -80,15 +80,15 @@ kubectl get nodepools,clusterpolicies,appprojects -A
 First apply on an empty account: the Kubernetes/Helm providers need the cluster endpoint, so create the AWS layer first, then the rest:
 
 ```bash
-terraform apply -var-file=envs/$ENV/terraform.tfvars -target=module.platform
-terraform apply -var-file=envs/$ENV/terraform.tfvars
+terraform apply -var-file=$ENV/terraform.tfvars -target=module.aws_foundation
+terraform apply -var-file=$ENV/terraform.tfvars
 ```
 
 Local static checks (what CI runs):
 
 ```bash
 terraform fmt -recursive -check
-for d in modules/platform modules/cluster-addons modules/tenant live; do
+for d in modules/aws-foundation modules/shared-cluster-services modules/tenant environments; do
   terraform -chdir=$d init -backend=false && terraform -chdir=$d validate
 done
 tflint --init && tflint --recursive
@@ -97,7 +97,7 @@ checkov -d . --config-file .checkov.yaml
 
 ## Onboarding a team
 
-Add one entry to `live/envs/<env>/terraform.tfvars` (dev first, then uat and prod) and open a PR:
+Add one entry to `environments/<env>/terraform.tfvars` (dev first, then uat and prod) and open a PR:
 
 ```hcl
 team-loyalty = {
@@ -119,7 +119,7 @@ The apply creates the namespace with quota, limits and default-deny network poli
 | `alekc/kubectl` for CRD objects | `kubernetes_manifest` needs CRDs at plan time, which breaks a single apply on a new cluster |
 | One S3 bucket, prefix per tenant | Bucket count limits and one lifecycle/encryption policy; IAM prefix conditions isolate tenants |
 | One RDS instance, DB per tenant | About 20x cheaper than an instance each; promote noisy tenants to their own instance |
-| Shared root + `envs/<env>/` folders (dev, uat, prod) | One copy of the wiring code, no drift between environments; each environment has its own tfvars and its own state file, so an apply can only touch one environment |
+| Shared root + `<env>/` folders (dev, uat, prod) | One copy of the wiring code, no drift between environments; each environment has its own tfvars and its own state file, so an apply can only touch one environment |
 | S3 native locking (`use_lockfile`) | No DynamoDB table to manage (Terraform >= 1.10) |
 
 ## Security best practices implemented

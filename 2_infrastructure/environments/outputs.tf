@@ -2,17 +2,17 @@
 
 output "cluster_name" {
   description = "EKS cluster name (aws eks update-kubeconfig --name <this>)."
-  value       = module.platform.cluster_name
+  value       = module.aws_foundation.cluster_name
 }
 
 output "artifacts_bucket_arn" {
   description = "Shared artifacts bucket."
-  value       = module.platform.artifacts_bucket_arn
+  value       = module.aws_foundation.artifacts_bucket_arn
 }
 
 output "rds_endpoint" {
   description = "Shared PostgreSQL endpoint."
-  value       = module.platform.rds_endpoint
+  value       = module.aws_foundation.rds_endpoint
 }
 
 output "tenants" {

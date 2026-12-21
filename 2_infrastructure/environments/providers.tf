@@ -1,6 +1,6 @@
 # Provider configuration lives only in the root module (child modules inherit it).
 # The Kubernetes-facing providers authenticate to the cluster created by
-# module.platform with short-lived tokens from `aws eks get-token`.
+# module.aws_foundation with short-lived tokens from `aws eks get-token`.
 
 locals {
   # Applied to every AWS resource via default_tags: drives cost allocation.
@@ -12,9 +12,9 @@ locals {
   }
 
   cluster_auth = {
-    host                   = module.platform.cluster_endpoint
-    cluster_ca_certificate = base64decode(module.platform.cluster_certificate_authority_data)
-    exec_args              = ["eks", "get-token", "--cluster-name", module.platform.cluster_name, "--region", var.region]
+    host                   = module.aws_foundation.cluster_endpoint
+    cluster_ca_certificate = base64decode(module.aws_foundation.cluster_certificate_authority_data)
+    exec_args              = ["eks", "get-token", "--cluster-name", module.aws_foundation.cluster_name, "--region", var.region]
   }
 }
 

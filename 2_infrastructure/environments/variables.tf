@@ -1,7 +1,7 @@
-# Root inputs. Values per environment live in envs/<env>/terraform.tfvars.
+# Root inputs. Values per environment live in <env>/terraform.tfvars.
 
 variable "environment" {
-  description = "Environment name. Must match the envs/<env> folder used for backend and tfvars."
+  description = "Environment name. Must match the <env> folder used for backend and tfvars."
   type        = string
 
   validation {

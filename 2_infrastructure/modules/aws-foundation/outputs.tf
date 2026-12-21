@@ -1,4 +1,4 @@
-# Values the root module wires into the cluster-addons and tenant modules
+# Values the root module wires into the shared-cluster-services and tenant modules
 # and into the Kubernetes/Helm provider configuration.
 
 output "region" {

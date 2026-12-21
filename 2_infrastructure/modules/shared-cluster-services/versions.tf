@@ -1,5 +1,5 @@
 # Provider requirements. Providers are configured in the root module
-# (live/providers.tf) against the cluster created by modules/platform.
+# (environments/providers.tf) against the cluster created by modules/aws-foundation.
 terraform {
   required_version = ">= 1.10"
 

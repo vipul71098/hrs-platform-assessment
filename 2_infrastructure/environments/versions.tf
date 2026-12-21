@@ -22,7 +22,7 @@ terraform {
   }
 
   # S3 state with native locking (use_lockfile, no DynamoDB table needed).
-  # Each environment has its own state file; bucket/key come from envs/<env>/backend.hcl:
-  #   terraform init -reconfigure -backend-config=envs/uat/backend.hcl
+  # Each environment has its own state file; bucket/key come from <env>/backend.hcl:
+  #   terraform init -reconfigure -backend-config=uat/backend.hcl
   backend "s3" {}
 }

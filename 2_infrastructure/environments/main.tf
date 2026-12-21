@@ -1,10 +1,10 @@
 # Composition: one platform per environment, its add-ons, and N tenants.
-# The same code serves dev, uat and prod; only envs/<env>/terraform.tfvars differs.
+# The same code serves dev, uat and prod; only <env>/terraform.tfvars differs.
 # Onboarding a team = adding one entry to var.tenants in that file.
 
 # 1. AWS foundation: VPC, EKS, IAM for controllers, KMS, S3, RDS, GitHub OIDC.
-module "platform" {
-  source = "../modules/platform"
+module "aws_foundation" {
+  source = "../modules/aws-foundation"
 
   name                         = "hrs-${var.environment}"
   vpc_cidr                     = var.vpc_cidr
@@ -20,15 +20,15 @@ module "platform" {
 }
 
 # 2. Cluster-wide controllers and guardrails, shared by every tenant.
-module "addons" {
-  source = "../modules/cluster-addons"
+module "shared_cluster_services" {
+  source = "../modules/shared-cluster-services"
 
-  cluster_name             = module.platform.cluster_name
+  cluster_name             = module.aws_foundation.cluster_name
   region                   = var.region
-  account_id               = module.platform.account_id
-  vpc_id                   = module.platform.vpc_id
-  karpenter_node_role_name = module.platform.karpenter_node_role_name
-  karpenter_queue_name     = module.platform.karpenter_queue_name
+  account_id               = module.aws_foundation.account_id
+  vpc_id                   = module.aws_foundation.vpc_id
+  karpenter_node_role_name = module.aws_foundation.karpenter_node_role_name
+  karpenter_queue_name     = module.aws_foundation.karpenter_queue_name
   capacity_types           = var.karpenter_capacity_types
   cpu_limit                = var.karpenter_cpu_limit
 }
@@ -51,14 +51,14 @@ module "tenant" {
   allow_ingress_from = each.value.allow_ingress_from
   gitops_repo_url    = var.gitops_repo_url
 
-  cluster_name             = module.platform.cluster_name
-  oidc_provider_arn        = module.platform.oidc_provider_arn
-  oidc_provider            = module.platform.oidc_provider
-  github_oidc_provider_arn = module.platform.github_oidc_provider_arn
-  artifacts_bucket_arn     = module.platform.artifacts_bucket_arn
-  data_kms_key_arn         = module.platform.data_kms_key_arn
-  public_subnet_cidrs      = module.platform.public_subnet_cidrs
-  database_subnet_cidrs    = module.platform.database_subnet_cidrs
+  cluster_name             = module.aws_foundation.cluster_name
+  oidc_provider_arn        = module.aws_foundation.oidc_provider_arn
+  oidc_provider            = module.aws_foundation.oidc_provider
+  github_oidc_provider_arn = module.aws_foundation.github_oidc_provider_arn
+  artifacts_bucket_arn     = module.aws_foundation.artifacts_bucket_arn
+  data_kms_key_arn         = module.aws_foundation.data_kms_key_arn
+  public_subnet_cidrs      = module.aws_foundation.public_subnet_cidrs
+  database_subnet_cidrs    = module.aws_foundation.database_subnet_cidrs
 
-  depends_on = [module.addons]
+  depends_on = [module.shared_cluster_services]
 }
