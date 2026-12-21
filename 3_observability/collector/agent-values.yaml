@@ -1,0 +1,109 @@
+# OTel Collector agent: one pod per node (DaemonSet).
+# Receives OTLP from apps on its node, scrapes kubelet for node/pod/container
+# metrics, tails container logs, stamps every record with tenant metadata from
+# the namespace labels, then forwards everything to the gateway.
+# Chart: open-telemetry/opentelemetry-collector 0.185.0
+mode: daemonset
+fullnameOverride: otel-agent
+
+image:
+  repository: otel/opentelemetry-collector-contrib
+
+presets:
+  kubernetesAttributes:
+    enabled: true # k8s_attributes processor + RBAC to read pods/namespaces
+  kubeletMetrics:
+    enabled: true # kubelet_stats receiver: CPU, memory, network, fs per node/pod/container
+  logsCollection:
+    enabled: true # file_log receiver on /var/log/pods
+
+# Apps send to otel-agent.observability:4317/4318. internalTrafficPolicy=Local
+# (chart default for daemonsets) keeps that traffic on the same node.
+service:
+  enabled: true
+
+# Only OTLP is needed; no hostPorts so nothing listens on the node itself.
+ports:
+  otlp:
+    hostPort: 0
+  otlp-http:
+    hostPort: 0
+  jaeger-compact:
+    enabled: false
+  jaeger-thrift:
+    enabled: false
+  jaeger-grpc:
+    enabled: false
+  zipkin:
+    enabled: false
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { cpu: 250m, memory: 256Mi }
+
+config:
+  receivers:
+    jaeger: null
+    zipkin: null
+    prometheus: null
+    kubelet_stats:
+      collection_interval: 30s
+      insecure_skip_verify: true # kind kubelet uses a self-signed cert; on EKS use the cluster CA
+    file_log:
+      # Tenant apps ship logs over OTLP (trace-correlated), so skip their stdout
+      # here to avoid duplicates. Collector's own logs are skipped too.
+      exclude:
+        - /var/log/pods/observability_otel-*/*/*.log
+        - /var/log/pods/team-*_*/*/*.log
+
+  processors:
+    k8s_attributes:
+      # Match telemetry to a pod by the IP/UID the app reports, else by source IP.
+      pod_association:
+        - sources: [{ from: resource_attribute, name: k8s.pod.ip }]
+        - sources: [{ from: resource_attribute, name: k8s.pod.uid }]
+        - sources: [{ from: connection }]
+      extract:
+        metadata:
+          - k8s.namespace.name
+          - k8s.pod.name
+          - k8s.pod.uid
+          - k8s.node.name
+          - k8s.deployment.name
+          - k8s.container.name
+        # Tenant identity comes from namespace labels set by the platform
+        # (2_infrastructure/modules/tenant), never from the app itself.
+        labels:
+          - { from: namespace, key: platform.hrs/tenant, tag_name: tenant.id }
+          - { from: namespace, key: platform.hrs/tier, tag_name: tenant.tier }
+          - { from: namespace, key: cost-center, tag_name: tenant.cost_center }
+    resource/cluster:
+      attributes:
+        - { key: k8s.cluster.name, value: hrs-local, action: upsert }
+        - { key: deployment.environment.name, value: local, action: upsert }
+
+    batch: null # deprecated in 0.167; batching is done in the exporter's sending_queue
+
+  exporters:
+    debug: null
+    otlp_grpc/gateway:
+      endpoint: otel-gateway.observability.svc.cluster.local:4317
+      tls:
+        insecure: true # in-cluster hop; use mTLS (e.g. Istio/cert-manager) in prod
+      sending_queue: { enabled: true, batch: { flush_timeout: 2s, min_size: 500 } }
+      retry_on_failure: { enabled: true }
+
+  service:
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, k8s_attributes, resource/cluster]
+        exporters: [otlp_grpc/gateway]
+      metrics:
+        receivers: [otlp, kubelet_stats]
+        processors: [memory_limiter, k8s_attributes, resource/cluster]
+        exporters: [otlp_grpc/gateway]
+      logs:
+        receivers: [otlp, file_log]
+        processors: [memory_limiter, k8s_attributes, resource/cluster]
+        exporters: [otlp_grpc/gateway]

@@ -1,0 +1,139 @@
+# OTel Collector gateway: central Deployment, the only component holding the
+# New Relic key. Receives from the node agents, adds cluster-level metrics and
+# Kubernetes events, normalises tenant attributes, converts metrics to delta,
+# and exports OTLP to New Relic (EU or US endpoint, from NEW_RELIC_REGION). Data of isolated tenants (team-payments)
+# is routed to a separate exporter, which in production points at that
+# tenant's own New Relic sub-account.
+# Chart: open-telemetry/opentelemetry-collector 0.185.0
+mode: deployment
+fullnameOverride: otel-gateway
+replicaCount: 1 # cumulative->delta needs all series of a metric on one replica; scale with a load-balancing exporter keyed on series
+
+image:
+  repository: otel/opentelemetry-collector-contrib
+
+presets:
+  clusterMetrics:
+    enabled: true # k8s_cluster receiver: pod phase, restarts, deployment replicas, node conditions
+  kubernetesEvents:
+    enabled: true # k8s events as logs (OOMKilled, FailedScheduling, ...)
+    useK8sEventsReceiver: true
+
+ports:
+  jaeger-compact:
+    enabled: false
+  jaeger-thrift:
+    enabled: false
+  jaeger-grpc:
+    enabled: false
+  zipkin:
+    enabled: false
+
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+  limits: { cpu: 500m, memory: 512Mi }
+
+# License keys come from a Secret created by scripts/up.sh, never from git.
+extraEnvs:
+  - name: NEW_RELIC_LICENSE_KEY
+    valueFrom:
+      secretKeyRef: { name: newrelic-license, key: default }
+  - name: NEW_RELIC_LICENSE_KEY_PAYMENTS
+    valueFrom:
+      secretKeyRef: { name: newrelic-license, key: team-payments }
+  - name: NEW_RELIC_OTLP_ENDPOINT # EU: https://otlp.eu01.nr-data.net:4317, US: https://otlp.nr-data.net:4317
+    valueFrom:
+      secretKeyRef: { name: newrelic-license, key: otlp-endpoint }
+
+config:
+  receivers:
+    jaeger: null
+    zipkin: null
+    prometheus: null
+    k8s_cluster:
+      collection_interval: 30s
+
+  processors:
+    # k8s events carry the namespace per log record, not on the resource.
+    # Lift it to the resource (one resource per namespace) so tenant mapping sees it.
+    groupbyattrs/namespace:
+      keys: [k8s.namespace.name]
+    # Every record must carry tenant.id. Agent data already has it from the
+    # namespace label; cluster metrics and events only carry the namespace,
+    # so map team-* namespaces to their tenant and everything else to "platform".
+    transform/tenant:
+      error_mode: ignore
+      trace_statements:
+        - set(resource.attributes["tenant.id"], resource.attributes["k8s.namespace.name"]) where resource.attributes["tenant.id"] == nil and IsMatch(resource.attributes["k8s.namespace.name"], "^team-")
+        - set(resource.attributes["tenant.id"], "platform") where resource.attributes["tenant.id"] == nil
+      metric_statements:
+        - set(resource.attributes["tenant.id"], resource.attributes["k8s.namespace.name"]) where resource.attributes["tenant.id"] == nil and IsMatch(resource.attributes["k8s.namespace.name"], "^team-")
+        - set(resource.attributes["tenant.id"], "platform") where resource.attributes["tenant.id"] == nil
+      log_statements:
+        - set(resource.attributes["tenant.id"], resource.attributes["k8s.namespace.name"]) where resource.attributes["tenant.id"] == nil and IsMatch(resource.attributes["k8s.namespace.name"], "^team-")
+        - set(resource.attributes["tenant.id"], "platform") where resource.attributes["tenant.id"] == nil
+    resource/cluster:
+      attributes:
+        - { key: k8s.cluster.name, value: hrs-local, action: upsert }
+        - { key: deployment.environment.name, value: local, action: upsert }
+    # New Relic stores metrics as delta; convert cumulative sums here.
+    cumulative_to_delta: {}
+    batch: null # deprecated in 0.167; batching is done in each exporter's sending_queue
+
+  connectors:
+    # Tenant isolation in monitoring data: route by tenant.id.
+    routing/traces:
+      default_pipelines: [traces/shared]
+      table:
+        - context: resource
+          condition: attributes["tenant.id"] == "team-payments"
+          pipelines: [traces/team-payments]
+    routing/metrics:
+      default_pipelines: [metrics/shared]
+      table:
+        - context: resource
+          condition: attributes["tenant.id"] == "team-payments"
+          pipelines: [metrics/team-payments]
+    routing/logs:
+      default_pipelines: [logs/shared]
+      table:
+        - context: resource
+          condition: attributes["tenant.id"] == "team-payments"
+          pipelines: [logs/team-payments]
+
+  exporters:
+    debug: null
+    otlp_grpc/newrelic: &newrelic
+      endpoint: ${env:NEW_RELIC_OTLP_ENDPOINT}
+      headers:
+        api-key: ${env:NEW_RELIC_LICENSE_KEY}
+      compression: gzip
+      sending_queue: { enabled: true, queue_size: 5000, batch: { flush_timeout: 5s, min_size: 1000 } }
+      retry_on_failure: { enabled: true, max_elapsed_time: 300s }
+    otlp_grpc/newrelic-team-payments:
+      <<: *newrelic
+      headers:
+        api-key: ${env:NEW_RELIC_LICENSE_KEY_PAYMENTS}
+
+  service:
+    pipelines:
+      # Ingest: everything enters here, is normalised, then routed by tenant.
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, transform/tenant, resource/cluster]
+        exporters: [routing/traces]
+      metrics:
+        receivers: [otlp, k8s_cluster]
+        processors: [memory_limiter, transform/tenant, resource/cluster, cumulative_to_delta]
+        exporters: [routing/metrics]
+      logs:
+        receivers: [otlp, k8s_events]
+        processors: [memory_limiter, groupbyattrs/namespace, transform/tenant, resource/cluster]
+        exporters: [routing/logs]
+      # Egress per destination.
+      traces/shared: { receivers: [routing/traces], exporters: [otlp_grpc/newrelic] }
+      metrics/shared: { receivers: [routing/metrics], exporters: [otlp_grpc/newrelic] }
+      logs/shared: { receivers: [routing/logs], exporters: [otlp_grpc/newrelic] }
+      traces/team-payments: { receivers: [routing/traces], exporters: [otlp_grpc/newrelic-team-payments] }
+      metrics/team-payments: { receivers: [routing/metrics], exporters: [otlp_grpc/newrelic-team-payments] }
+      logs/team-payments: { receivers: [routing/logs], exporters: [otlp_grpc/newrelic-team-payments] }
