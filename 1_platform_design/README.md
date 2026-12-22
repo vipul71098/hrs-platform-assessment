@@ -59,6 +59,7 @@ Platform security baseline:
 - All data encrypted at rest with KMS (EBS, RDS, S3, ECR, Secrets Manager); TLS in transit, `rds.force_ssl=1`.
 - ECR scan on push plus immutable tags; Kyverno can require Cosign signatures (in audit mode first).
 - CloudTrail, EKS audit logs and VPC flow logs go to a log archive bucket with Object Lock.
+- Account-level controls come from the organisation landing zone, not this repo: GuardDuty (including EKS runtime monitoring), Security Hub, and SCPs (deny region drift, deny disabling CloudTrail or GuardDuty).
 - Terraform checked in CI with tflint and checkov; no long-lived AWS keys anywhere (OIDC only).
 
 ## CI/CD
