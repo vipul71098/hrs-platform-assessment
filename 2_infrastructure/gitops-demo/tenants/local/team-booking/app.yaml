@@ -1,0 +1,85 @@
+# team-booking's app as it would sit in the GitOps repo: rendered from
+# 3_observability/sample-app/k8s.yaml. Argo CD syncs this folder into the namespace.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders-api
+  namespace: team-booking
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: orders-api }
+  template:
+    metadata:
+      labels: { app: orders-api }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: hrs/sample-app:0.1.1
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8080 }]
+          env:
+            - { name: ERROR_RATE, value: "0.002" }
+            - { name: SLOW_RATE, value: "0.03" }
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+            - name: POD_UID
+              valueFrom: { fieldRef: { fieldPath: metadata.uid } }
+            - { name: OTEL_SERVICE_NAME, value: "team-booking-orders-api" }
+            # k8s.pod.ip lets the agent match telemetry to this pod reliably.
+            - { name: OTEL_RESOURCE_ATTRIBUTES, value: "k8s.pod.ip=$(POD_IP),k8s.pod.uid=$(POD_UID),service.version=0.1.1" }
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://otel-agent.observability.svc.cluster.local:4318" }
+            - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf }
+            - { name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE, value: delta }
+            - { name: OTEL_SEMCONV_STABILITY_OPT_IN, value: http }
+            - { name: OTEL_LOGS_EXPORTER, value: otlp } # stdlib logs via opentelemetry-instrumentation-logging
+            - { name: OTEL_PYTHON_FLASK_EXCLUDED_URLS, value: healthz }
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { cpu: 250m, memory: 192Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: orders-api
+  namespace: team-booking
+spec:
+  selector: { app: orders-api }
+  ports: [{ port: 80, targetPort: 8080 }]
+---
+# ~4 requests/second of synthetic traffic.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loadgen
+  namespace: team-booking
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: loadgen }
+  template:
+    metadata:
+      labels: { app: loadgen }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: curl
+          image: curlimages/curl:8.17.0
+          command: ["/bin/sh", "-c", "while true; do curl -s -o /dev/null http://orders-api/api/orders; sleep 0.25; done"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }

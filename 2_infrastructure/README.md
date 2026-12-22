@@ -19,8 +19,9 @@ Scope: this code is validated statically (`fmt`, `validate`, `tflint`, `checkov`
 │  ├─ shared-cluster-services/    installed once per cluster: Karpenter, AWS LB Controller, Argo CD, Kyverno, External Secrets
 │  │  └─ policies/                Kyverno ClusterPolicies (registry, tags, dedicated tier)
 │  └─ tenant/                     one team: namespace, quota, network policies, RBAC, IRSA, ECR, CI role, Argo CD project
-└─ sample-cicd-pipeline/
-   └─ tenant-app-ci.yml           GitHub Actions pipeline a team copies into its app repo
+├─ sample-cicd-pipeline/
+│  └─ tenant-app-ci.yml           GitHub Actions pipeline a team copies into its app repo
+└─ gitops-demo/                   live Argo CD demo on the local kind cluster: sync, self-heal, AppProject guardrails
 ```
 
 Why three modules: AWS resources (`aws-foundation`) must exist before the Kubernetes and Helm providers can connect, cluster-wide controllers (`shared-cluster-services`) are installed once, and `tenant` is stamped out per team. Providers are configured only in `environments/`.

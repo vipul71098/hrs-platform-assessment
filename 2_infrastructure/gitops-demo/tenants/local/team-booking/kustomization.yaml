@@ -1,0 +1,12 @@
+# What a team edits to deploy. CI bumps newTag (kustomize edit set image);
+# a person can change replicas. Argo CD applies the result.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - app.yaml
+images:
+  - name: hrs/sample-app
+    newTag: "0.1.1"
+replicas:
+  - name: orders-api
+    count: 2

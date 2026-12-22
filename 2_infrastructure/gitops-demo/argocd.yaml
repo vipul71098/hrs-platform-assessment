@@ -1,0 +1,37 @@
+# team-booking's AppProject and root Application: the same specs
+# modules/tenant/gitops.tf creates, pointed at this repo instead of a
+# separate GitOps repo. SSO roles are left out (no identity provider locally).
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: team-booking
+  namespace: argocd
+spec:
+  description: Tenant team-booking
+  sourceRepos: [https://github.com/vipul71098/hrs-platform-assessment.git]
+  destinations:
+    - { server: https://kubernetes.default.svc, namespace: team-booking }
+  clusterResourceWhitelist: [] # nothing cluster-scoped
+  namespaceResourceBlacklist:
+    - { group: "", kind: ResourceQuota }
+    - { group: "", kind: LimitRange }
+    - { group: networking.k8s.io, kind: NetworkPolicy }
+    - { group: rbac.authorization.k8s.io, kind: Role }
+    - { group: rbac.authorization.k8s.io, kind: RoleBinding }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: team-booking-root
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: team-booking
+  source:
+    repoURL: https://github.com/vipul71098/hrs-platform-assessment.git
+    targetRevision: main
+    path: 2_infrastructure/gitops-demo/tenants/local/team-booking
+  destination: { server: https://kubernetes.default.svc, namespace: team-booking }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=false]

@@ -1,0 +1,11 @@
+# A tenant trying to open its own namespace to all traffic through Git.
+# demo.sh points an Application at this folder; the AppProject must refuse it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-everything
+  namespace: team-booking
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress: [{}]
