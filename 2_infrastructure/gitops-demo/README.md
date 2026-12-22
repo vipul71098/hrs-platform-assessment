@@ -28,6 +28,10 @@ Argo CD after the run: synced to the pushed commit, healthy, and `loadgen` young
 
 ![Argo CD team-booking-root](argocd.png)
 
+The cluster: Argo CD components, team-booking managed by Argo CD (loadgen recreated 14 minutes ago), the collectors and the other tenants:
+
+![Pods in the kind cluster](pods.png)
+
 ## Deploy through Git
 
 Change `count: 2` to `3` in `tenants/local/team-booking/kustomization.yaml`, commit, push, then:
