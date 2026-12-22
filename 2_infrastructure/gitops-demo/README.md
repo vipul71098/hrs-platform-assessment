@@ -24,6 +24,10 @@ Checks, each printed as PASS or FAIL:
 3. An Application in team-booking's project targeting `team-search` is refused.
 4. An Application shipping a NetworkPolicy is refused, and nothing reaches the cluster.
 
+Argo CD after the run: synced to the pushed commit, healthy, and `loadgen` younger than `orders-api` because the self-heal check recreated it.
+
+![Argo CD team-booking-root](argocd.png)
+
 ## Deploy through Git
 
 Change `count: 2` to `3` in `tenants/local/team-booking/kustomization.yaml`, commit, push, then:
